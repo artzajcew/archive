@@ -2,19 +2,26 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth import login
-from django.core.paginator import Paginator
-from django.db.models import Q
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db.models import F, Q
+from django.urls import reverse_lazy
+from django.views.generic import CreateView, DetailView, ListView, TemplateView, UpdateView
+from django.utils.dateparse import parse_date
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from .forms import ArchiveFileForm, FolderForm, TagForm
+from .mixins import DataMixin
 from .models import ArchiveFile, Folder, Tag
 
 
-def home(request):
-    if request.user.is_authenticated:
-        return redirect("archive:list")
-    return render(request, "home.html")
+class HomeView(TemplateView):
+    template_name = "home.html"
+
+    def get(self, request, *args, **kwargs):
+        if request.user.is_authenticated:
+            return redirect("archive:list")
+        return super().get(request, *args, **kwargs)
 
 
 def custom_404(request, exception):
@@ -32,38 +39,73 @@ def register(request):
     return render(request, "registration/register.html", {"form": form})
 
 
-@login_required
-def file_list(request):
-    files = ArchiveFile.objects.filter(owner=request.user).select_related("folder").prefetch_related("tags")
-    query = request.GET.get("q", "").strip()
-    folder_id = request.GET.get("folder", "")
-    tag_id = request.GET.get("tag", "")
-    date_from = request.GET.get("date_from", "")
-    date_to = request.GET.get("date_to", "")
-    if query:
-        files = files.filter(Q(title__icontains=query) | Q(description__icontains=query))
-    if folder_id:
-        files = files.filter(folder_id=folder_id)
-    if tag_id:
-        files = files.filter(tags__id=tag_id)
-    if date_from:
-        files = files.filter(created_at__date__gte=date_from)
-    if date_to:
-        files = files.filter(created_at__date__lte=date_to)
-    files = files.distinct()
-    page_obj = Paginator(files, 6).get_page(request.GET.get("page"))
-    context = {
-        "files": page_obj,
-        "page_obj": page_obj,
-        "folders": Folder.objects.filter(owner=request.user),
-        "tags": Tag.objects.filter(owner=request.user),
-        "query": query,
-        "folder_id": folder_id,
-        "tag_id": tag_id,
-        "date_from": date_from,
-        "date_to": date_to,
+class OwnedFileMixin(LoginRequiredMixin):
+    def get_queryset(self):
+        return super().get_queryset().filter(owner=self.request.user)
+
+
+class FileListView(OwnedFileMixin, DataMixin, ListView):
+    model = ArchiveFile
+    template_name = "archive/list.html"
+    context_object_name = "files"
+    title = "Мой архив"
+    allow_empty = True
+    ordering = ("-created_at", "-pk")
+    sort_fields = {
+        "oldest": ("created_at", "pk"),
+        "title": ("title", "pk"),
     }
-    return render(request, "archive/list.html", context)
+
+    def get_ordering(self):
+        return self.sort_fields.get(self.request.GET.get("sort"), self.ordering)
+
+    def get_queryset(self):
+        files = super().get_queryset().select_related("folder").prefetch_related("tags")
+        params = self.request.GET
+        query = params.get("q", "").strip()
+        if query:
+            files = files.filter(Q(title__icontains=query) | Q(description__icontains=query))
+
+        for param, field in (("folder", "folder_id"), ("tag", "tags__id")):
+            value = params.get(param)
+            if value:
+                if not value.isascii() or not value.isdecimal() or len(value) > 19:
+                    return files.none()
+                files = files.filter(**{field: int(value)})
+
+        for param, lookup in (
+            ("date_from", "created_at__date__gte"),
+            ("date_to", "created_at__date__lte"),
+        ):
+            value = params.get(param)
+            if value:
+                try:
+                    date = parse_date(value)
+                except ValueError:
+                    date = None
+                if date is None:
+                    return files.none()
+                files = files.filter(**{lookup: date})
+        return files.distinct()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        params = self.request.GET
+        context.update(
+            file_rows=context["files"].annotate(
+                owner_name=F("owner__username"),
+                folder_name=F("folder__name"),
+            ).values("id", "title", "owner_name", "folder_name"),
+            folders=Folder.objects.filter(owner=self.request.user),
+            tags=Tag.objects.filter(owner=self.request.user),
+            query=params.get("q", "").strip(),
+            folder_id=params.get("folder", ""),
+            tag_id=params.get("tag", ""),
+            date_from=params.get("date_from", ""),
+            date_to=params.get("date_to", ""),
+            sort=params.get("sort", ""),
+        )
+        return context
 
 
 @login_required
@@ -79,38 +121,45 @@ def statistics(request):
     return render(request, "archive/statistics.html", context)
 
 
-@login_required
-def file_detail(request, slug):
-    item = get_object_or_404(ArchiveFile.objects.prefetch_related("tags"), slug=slug, owner=request.user)
-    return render(request, "archive/detail.html", {"item": item})
+class FileDetailView(OwnedFileMixin, DetailView):
+    model = ArchiveFile
+    template_name = "archive/detail.html"
+    context_object_name = "item"
+
+    def get_queryset(self):
+        return super().get_queryset().select_related("folder").prefetch_related("tags")
 
 
-@login_required
-def file_create(request):
-    form = ArchiveFileForm(request.POST or None, request.FILES or None)
-    form.fields["folder"].queryset = Folder.objects.filter(owner=request.user)
-    form.fields["tags"].queryset = Tag.objects.filter(owner=request.user)
-    if form.is_valid():
-        item = form.save(commit=False)
-        item.owner = request.user
-        item.save()
-        form.save_m2m()
-        messages.success(request, "Файл добавлен в архив.")
-        return redirect("archive:list")
-    return render(request, "archive/form.html", {"form": form, "title": "Добавить файл"})
+class FileFormMixin(DataMixin):
+    model = ArchiveFile
+    form_class = ArchiveFileForm
+    template_name = "archive/form.html"
+
+    def get_form(self):
+        form = super().get_form()
+        form.fields["folder"].queryset = Folder.objects.filter(owner=self.request.user)
+        form.fields["tags"].queryset = Tag.objects.filter(owner=self.request.user)
+        return form
 
 
-@login_required
-def file_edit(request, slug):
-    item = get_object_or_404(ArchiveFile, slug=slug, owner=request.user)
-    form = ArchiveFileForm(request.POST or None, request.FILES or None, instance=item)
-    form.fields["folder"].queryset = Folder.objects.filter(owner=request.user)
-    form.fields["tags"].queryset = Tag.objects.filter(owner=request.user)
-    if form.is_valid():
-        form.save()
-        messages.success(request, "Изменения сохранены.")
-        return redirect("archive:detail", slug=item.slug)
-    return render(request, "archive/form.html", {"form": form, "title": "Изменить файл"})
+class FileCreateView(LoginRequiredMixin, FileFormMixin, CreateView):
+    title = "Добавить файл"
+    success_url = reverse_lazy("archive:list")
+
+    def form_valid(self, form):
+        form.instance.owner = self.request.user
+        response = super().form_valid(form)
+        messages.success(self.request, "Файл добавлен в архив.")
+        return response
+
+
+class FileUpdateView(OwnedFileMixin, FileFormMixin, UpdateView):
+    title = "Изменить файл"
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request, "Изменения сохранены.")
+        return response
 
 
 @login_required

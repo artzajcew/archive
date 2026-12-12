@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Мой архив{% endblock %}
+{% block title %}{{ title }}{% endblock %}
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
-    <h1>Мой архив</h1><a class="btn btn-primary" href="{% url 'archive:create' %}">Добавить файл</a>
+    <h1>{{ title }}</h1><a class="btn btn-primary" href="{% url 'archive:create' %}">Добавить файл</a>
 </div>
 <form class="row g-2 mb-4">
     <div class="col-md-5"><input class="form-control" name="q" value="{{ query }}" placeholder="Поиск"></div>
@@ -14,6 +14,11 @@
     </select></div>
     <div class="col-md-2"><input class="form-control" type="date" name="date_from" value="{{ date_from }}" title="Дата от"></div>
     <div class="col-md-2"><input class="form-control" type="date" name="date_to" value="{{ date_to }}" title="Дата до"></div>
+    <div class="col-md-3"><select class="form-select" name="sort" aria-label="Сортировка">
+        <option value="">Сначала новые</option>
+        <option value="oldest" {% if sort == "oldest" %}selected{% endif %}>Сначала старые</option>
+        <option value="title" {% if sort == "title" %}selected{% endif %}>По названию</option>
+    </select></div>
     <div class="col-md-1"><button class="btn btn-secondary">Найти</button></div>
 </form>
 <div class="row">
@@ -25,18 +30,31 @@
     </div></div></div>
 {% empty %}<p>Файлов пока нет.</p>{% endfor %}
 </div>
+<h2 class="h5 mt-4">Данные связей одним запросом</h2>
+<table class="table table-sm">
+    <thead><tr><th>Файл</th><th>Владелец</th><th>Папка</th></tr></thead>
+    <tbody>
+    {% for row in file_rows %}
+        <tr>
+            <td>{{ row.title }}</td>
+            <td>{{ row.owner_name }}</td>
+            <td>{{ row.folder_name|default:"Без папки" }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
 {% if page_obj.has_other_pages %}
 <nav aria-label="Навигация по страницам">
     <ul class="pagination">
         {% if page_obj.has_previous %}
             <li class="page-item">
-                <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}{% if folder_id %}&amp;folder={{ folder_id }}{% endif %}{% if tag_id %}&amp;tag={{ tag_id }}{% endif %}{% if date_from %}&amp;date_from={{ date_from }}{% endif %}{% if date_to %}&amp;date_to={{ date_to }}{% endif %}">Назад</a>
+                <a class="page-link" href="{% querystring page=page_obj.previous_page_number %}">Назад</a>
             </li>
         {% endif %}
         <li class="page-item active"><span class="page-link">{{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span></li>
         {% if page_obj.has_next %}
             <li class="page-item">
-                <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}{% if folder_id %}&amp;folder={{ folder_id }}{% endif %}{% if tag_id %}&amp;tag={{ tag_id }}{% endif %}{% if date_from %}&amp;date_from={{ date_from }}{% endif %}{% if date_to %}&amp;date_to={{ date_to }}{% endif %}">Вперёд</a>
+                <a class="page-link" href="{% querystring page=page_obj.next_page_number %}">Вперёд</a>
             </li>
         {% endif %}
     </ul>
