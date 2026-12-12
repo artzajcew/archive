@@ -1,6 +1,4 @@
 from django.contrib import admin
-from django.contrib.auth.models import User
-from django.contrib.auth.admin import UserAdmin
 
 from .models import ArchiveFile, Folder, Tag
 
@@ -33,17 +31,3 @@ class ArchiveFileAdmin(admin.ModelAdmin):
     search_fields = ("title", "description")
     list_filter = ("owner", "folder", "created_at")
     ordering = ("-created_at",)
-
-class UserArchiveFileInline(admin.TabularInline):
-    model = ArchiveFile
-    extra = 0
-    fields = ("title", "folder", "slug", "created_at")
-    readonly_fields = ("title", "folder", "slug", "created_at")
-
-
-class CustomUserAdmin(UserAdmin):
-    inlines = [UserArchiveFileInline]
-
-
-admin.site.unregister(User)
-admin.site.register(User, CustomUserAdmin)

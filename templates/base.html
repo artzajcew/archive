@@ -15,16 +15,18 @@
         {% if user.is_authenticated %}
             <div class="d-flex align-items-center gap-2">
                 <a class="btn btn-outline-light" href="{% url 'archive:statistics' %}">Статистика</a>
+                <a class="btn btn-outline-light" href="{% url 'archive:profile' %}">Профиль</a>
                 <form method="post" action="{% url 'logout' %}" class="d-inline">
                     {% csrf_token %}
                     <button class="btn btn-outline-light" type="submit">
-                        Выйти ({{ user.username }})
+                        Выйти ({{ user.display_name|default:user.username }})
                     </button>
                 </form>
             </div>
         {% else %}
             <div>
                 <a class="btn btn-outline-light" href="{% url 'login' %}">Войти</a>
+                <a class="btn btn-outline-light" href="{% url 'archive:register' %}">Регистрация</a>
             </div>
         {% endif %}
     </div>

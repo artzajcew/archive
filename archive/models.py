@@ -54,6 +54,7 @@ class ArchiveFile(models.Model):
         ordering = ["-created_at"]
         verbose_name = "Файл"
         verbose_name_plural = "Файлы"
+        permissions = [("review_archivefile", "Может проверять файлы архива")]
 
     def __str__(self):
         return self.title

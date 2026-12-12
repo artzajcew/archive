@@ -1,9 +1,8 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.forms import UserCreationForm
-from django.contrib.auth import login
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import F, Q
+from django.http import FileResponse, Http404
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, DetailView, ListView, TemplateView, UpdateView
 from django.utils.dateparse import parse_date
@@ -26,17 +25,6 @@ class HomeView(TemplateView):
 
 def custom_404(request, exception):
     return render(request, "404.html", status=404)
-
-
-def register(request):
-    if request.method == "POST":
-        form = UserCreationForm(request.POST)
-        if form.is_valid():
-            login(request, form.save())
-            return redirect("archive:list")
-    else:
-        form = UserCreationForm()
-    return render(request, "registration/register.html", {"form": form})
 
 
 class OwnedFileMixin(LoginRequiredMixin):
@@ -160,6 +148,17 @@ class FileUpdateView(OwnedFileMixin, FileFormMixin, UpdateView):
         response = super().form_valid(form)
         messages.success(self.request, "Изменения сохранены.")
         return response
+
+
+@login_required
+def file_download(request, filename):
+    item = ArchiveFile.objects.filter(owner=request.user, file=filename).first()
+    if not item or not item.file:
+        raise Http404
+    try:
+        return FileResponse(item.file.open("rb"), as_attachment=True)
+    except FileNotFoundError as error:
+        raise Http404 from error
 
 
 @login_required
